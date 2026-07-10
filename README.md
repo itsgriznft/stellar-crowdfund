@@ -1,22 +1,173 @@
-# Soroban Project
+# Stellar Crowdfund
 
-## Project Structure
+A crowdfunding campaign that lives entirely in a Soroban smart contract on Stellar testnet.
+Contributions are escrowed by the contract; if the goal is met by the deadline the recipient
+withdraws the pot, and if it isn't, every contributor can pull their own money back.
 
-This repository uses the recommended structure for a Soroban project:
+Built for **Level 2 — Yellow Belt** of the [Stellar Journey to Mastery](https://www.risein.com/programs/stellar-journey-to-mastery-monthly-builder-challenges) builder challenge.
 
-```text
-.
-├── contracts
-│   └── hello_world
-│       ├── src
-│       │   ├── lib.rs
-│       │   └── test.rs
-│       └── Cargo.toml
-├── Cargo.toml
-└── README.md
+**Live demo:** https://itsgriznft.github.io/stellar-crowdfund/
+
+---
+
+## On-chain artifacts
+
+| | |
+|---|---|
+| **Deployed contract** | [`CDPHKKFTKJLMOSJP3DW32YBTHUJA77AIGQ6YOUZMYBUS2QF2G5JQD3M2`](https://stellar.expert/explorer/testnet/contract/CDPHKKFTKJLMOSJP3DW32YBTHUJA77AIGQ6YOUZMYBUS2QF2G5JQD3M2) |
+| **Contract call — `contribute`** | [`41560ffe11e1aea38cf9ad9a6368aec233580b0ebe26bdc391cb9834e7e6fd23`](https://stellar.expert/explorer/testnet/tx/41560ffe11e1aea38cf9ad9a6368aec233580b0ebe26bdc391cb9834e7e6fd23) |
+| **Contract call — `contribute`** | [`7ea31c4bae544c33014fab74ac379e8f15f75eb9effa436c61d7f15c571a7606`](https://stellar.expert/explorer/testnet/tx/7ea31c4bae544c33014fab74ac379e8f15f75eb9effa436c61d7f15c571a7606) |
+| **Deployment tx** | [`1add709150245e6516fa6ca6f30cb138c2b3a539608cf68642ae031093606255`](https://stellar.expert/explorer/testnet/tx/1add709150245e6516fa6ca6f30cb138c2b3a539608cf68642ae031093606255) |
+| **Network** | Testnet |
+| **Campaign token** | Native XLM, via its Stellar Asset Contract |
+
+## Screenshots
+
+**Wallet options** — Stellar Wallets Kit offers 12 wallets; installed ones are highlighted.
+
+![Wallet options](screenshots/02-wallet-options.png)
+
+**Live campaign** — progress bar and activity feed both driven by on-chain data.
+
+![Campaign](screenshots/01-campaign-live.png)
+
+---
+
+## What it does
+
+**Multi-wallet.** [Stellar Wallets Kit](https://stellarwalletskit.dev/) v2 registers every module that
+works without extra configuration — Freighter, xBull, Albedo, Lobstr, Rabet, Hana, Klever, OneKey,
+Bitget, Fordefi, Cactus Link, D'CENT. The header shows which are actually installed in your browser.
+
+**Reads and writes the contract.** `state()` and `contribution(address)` are read through simulation
+(no signing, no fees). `contribute(address, amount)` is simulated, signed by your wallet, submitted,
+and then polled to a final ledger result.
+
+**Real-time events.** Every state change emits a typed contract event. The activity feed and the
+progress bar are driven by polling `getEvents` from a cursor, so a contribution made by anyone —
+from this UI or from the CLI — shows up within about five seconds without a page reload.
+
+**Transaction status.** The UI walks through *simulating → signing → submitting → confirming →
+success/failed*, and links the resulting hash to Stellar Expert.
+
+**Error handling.** Failures are classified rather than dumped as raw strings:
+
+| Kind | When |
+|---|---|
+| `WALLET_NOT_FOUND` | Chosen wallet isn't installed, or returned no address |
+| `USER_REJECTED` | You declined the signature in the wallet |
+| `INSUFFICIENT_BALANCE` | Amount exceeds spendable balance — caught before signing, and again from the token contract's `BalanceError` (`Error(Contract, #10)`) |
+| `ACCOUNT_NOT_FUNDED` | Account doesn't exist on testnet yet |
+| `CONTRACT_REJECTED` | The campaign contract said no (ended, goal met, nothing to refund…) |
+| `NETWORK` | RPC unreachable, or the transaction didn't confirm in time |
+
+---
+
+## The contract
+
+`contracts/crowdfund/src/lib.rs`
+
+| Function | Auth | Description |
+|---|---|---|
+| `__constructor(token, recipient, goal, deadline)` | — | Rejects a non-positive goal or a deadline in the past |
+| `contribute(contributor, amount)` | contributor | Transfers the token into escrow, emits `contributed` |
+| `withdraw()` | recipient | Only after the deadline, only if the goal was met, only once |
+| `refund(contributor)` | contributor | Only after the deadline, only if the goal was missed |
+| `state()` | — | Goal, deadline, raised, contributor count, withdrawn |
+| `contribution(address)` | — | What one address has put in |
+
+Events: `contributed`, `withdrawn`, `refunded` — each carries the address as an indexed topic.
+
+Twelve unit tests cover the money paths (escrow, withdraw, refund, no double-refund), the guards
+(deadline, goal, auth, non-positive amounts), and the exact topic shape the frontend subscribes to.
+
+```
+cargo test
 ```
 
-- New Soroban contracts can be put in `contracts`, each in their own directory. There is already a `hello_world` contract in there to get you started.
-- If you initialized this project with any other example contracts via `--with-example`, those contracts will be in the `contracts` directory as well.
-- Contracts should have their own `Cargo.toml` files that rely on the top-level `Cargo.toml` workspace for their dependencies.
-- Frontend libraries can be added to the top-level directory as well. If you initialized this project with a frontend template via `--frontend-template` you will have those files already included.
+---
+
+## Running it locally
+
+**Prerequisites:** [Rust](https://rustup.rs/), the `wasm32v1-none` target, [Stellar CLI](https://developers.stellar.org/docs/tools/developer-tools/cli/install-cli), Node 22+.
+
+```bash
+rustup target add wasm32v1-none
+```
+
+### Contract
+
+```bash
+cargo test                # 12 unit tests
+stellar contract build    # -> target/wasm32v1-none/release/crowdfund.wasm
+```
+
+### Deploy your own campaign
+
+```bash
+stellar keys generate deployer --network testnet --fund
+
+stellar contract deploy \
+  --wasm target/wasm32v1-none/release/crowdfund.wasm \
+  --source deployer --network testnet \
+  -- \
+  --token "$(stellar contract id asset --asset native --network testnet)" \
+  --recipient "$(stellar keys address deployer)" \
+  --goal 10000000000 \
+  --deadline $(( $(date +%s) + 2592000 ))
+```
+
+`goal` and `amount` are in **stroops** (1 XLM = 10,000,000 stroops); `deadline` is a Unix timestamp.
+
+### Frontend
+
+```bash
+cd web
+npm install
+npm run dev      # http://localhost:5173
+npm test         # 30 unit tests
+```
+
+Point it at your own deployment by setting `VITE_CONTRACT_ID`; otherwise it uses the one above.
+
+```bash
+VITE_CONTRACT_ID=C... npm run dev
+```
+
+### Try it end to end
+
+Fund a second account and contribute from the CLI — the running page picks it up live:
+
+```bash
+stellar keys generate alice --network testnet --fund
+
+stellar contract invoke \
+  --id CDPHKKFTKJLMOSJP3DW32YBTHUJA77AIGQ6YOUZMYBUS2QF2G5JQD3M2 \
+  --source alice --network testnet \
+  -- contribute --contributor "$(stellar keys address alice)" --amount 250000000
+```
+
+---
+
+## Layout
+
+```
+contracts/crowdfund/     Soroban contract + tests
+web/src/lib/stellar.ts   contract reads, writes, event paging
+web/src/lib/wallet.ts    Stellar Wallets Kit integration
+web/src/lib/errors.ts    error classification
+web/src/hooks/           campaign polling, wallet state
+```
+
+## Notes
+
+- `ed25519-dalek` is pinned to 2.2.0 in `Cargo.lock`: `soroban-env-host` declares an open
+  `>=2.0.0` requirement, and 3.0.0 changed the `rand_core` bounds it relies on.
+- The activity feed backfills the last ~24h of events, not the RPC's full ~7-day retention
+  window: a full backfill costs a dozen round trips. Campaign totals come from `state()`,
+  which is always exact regardless of the feed window.
+- Testnet data is periodically reset. If the contract address 404s, redeploy with the commands above.
+
+## License
+
+MIT
