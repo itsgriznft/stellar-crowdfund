@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { formatXlm, parseXlm, RESERVE_BUFFER_STROOPS } from '../config';
 import { AppError, classifyError } from '../lib/errors';
-import { contribute, type CampaignState, type TxProgress } from '../lib/stellar';
+import { contribute, type CampaignState, type TxProgress, type TxStage } from '../lib/stellar';
 import { signTransaction } from '../lib/wallet';
 import type { Wallet } from '../hooks/useWallet';
 
@@ -19,6 +19,19 @@ interface Props {
 export function ContributeForm({ wallet, state, progress, onProgress, onConfirmed }: Props) {
   const [amount, setAmount] = useState('25');
 
+  // Remember how far the transaction got, so a failure can say where it stopped
+  // instead of greying out stages that actually succeeded.
+  const reached = useRef<TxStage>('idle');
+
+  function report(next: TxProgress) {
+    reached.current = next.stage;
+    onProgress(next);
+  }
+
+  function fail(error: AppError) {
+    onProgress({ stage: 'failed', failedAt: reached.current, error });
+  }
+
   const busy = ['simulating', 'signing', 'submitting', 'confirming'].includes(progress.stage);
   const closed = Number(state.deadline) * 1000 <= Date.now();
 
@@ -26,21 +39,19 @@ export function ContributeForm({ wallet, state, progress, onProgress, onConfirme
     event.preventDefault();
     if (!wallet.address) return;
 
+    reached.current = 'idle';
     onProgress({ stage: 'idle' });
 
     let stroops: bigint;
     try {
       stroops = parseXlm(amount);
     } catch (caught) {
-      onProgress({ stage: 'failed', error: classifyError(caught) });
+      fail(classifyError(caught));
       return;
     }
 
     if (stroops <= 0n) {
-      onProgress({
-        stage: 'failed',
-        error: new AppError('CONTRACT_REJECTED', 'Contribution amount must be greater than zero.'),
-      });
+      fail(new AppError('CONTRACT_REJECTED', 'Contribution amount must be greater than zero.'));
       return;
     }
 
@@ -49,23 +60,22 @@ export function ContributeForm({ wallet, state, progress, onProgress, onConfirme
     // minimum reserve plus fees.
     const spendable = wallet.balance === null ? null : wallet.balance - RESERVE_BUFFER_STROOPS;
     if (spendable !== null && stroops > spendable) {
-      onProgress({
-        stage: 'failed',
-        error: new AppError(
+      fail(
+        new AppError(
           'INSUFFICIENT_BALANCE',
           `You can contribute at most ${formatXlm(spendable > 0n ? spendable : 0n)} XLM.`,
           'Every account must keep a minimum balance on-chain. Fund this account with friendbot to raise the ceiling.',
         ),
-      });
+      );
       return;
     }
 
     try {
-      await contribute(wallet.address, stroops, (xdr) => signTransaction(xdr, wallet.address!), onProgress);
+      await contribute(wallet.address, stroops, (xdr) => signTransaction(xdr, wallet.address!), report);
       await wallet.refresh();
       onConfirmed();
     } catch (caught) {
-      onProgress({ stage: 'failed', error: classifyError(caught) });
+      fail(classifyError(caught));
     }
   }
 

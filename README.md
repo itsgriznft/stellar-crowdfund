@@ -17,8 +17,8 @@ Built for **Level 2 — Yellow Belt** of the [Stellar Journey to Mastery](https:
 | | |
 |---|---|
 | **Deployed contract** | [`CDPHKKFTKJLMOSJP3DW32YBTHUJA77AIGQ6YOUZMYBUS2QF2G5JQD3M2`](https://stellar.expert/explorer/testnet/contract/CDPHKKFTKJLMOSJP3DW32YBTHUJA77AIGQ6YOUZMYBUS2QF2G5JQD3M2) |
-| **Contract call — `contribute`** | [`41560ffe11e1aea38cf9ad9a6368aec233580b0ebe26bdc391cb9834e7e6fd23`](https://stellar.expert/explorer/testnet/tx/41560ffe11e1aea38cf9ad9a6368aec233580b0ebe26bdc391cb9834e7e6fd23) |
-| **Contract call — `contribute`** | [`7ea31c4bae544c33014fab74ac379e8f15f75eb9effa436c61d7f15c571a7606`](https://stellar.expert/explorer/testnet/tx/7ea31c4bae544c33014fab74ac379e8f15f75eb9effa436c61d7f15c571a7606) |
+| **`contribute`, signed in this UI with Freighter** | [`a5736b0bf455180bccc8424835d76262c75b0025a57d66e12102b444f1c638ac`](https://stellar.expert/explorer/testnet/tx/a5736b0bf455180bccc8424835d76262c75b0025a57d66e12102b444f1c638ac) |
+| **`contribute`, from the CLI** | [`41560ffe11e1aea38cf9ad9a6368aec233580b0ebe26bdc391cb9834e7e6fd23`](https://stellar.expert/explorer/testnet/tx/41560ffe11e1aea38cf9ad9a6368aec233580b0ebe26bdc391cb9834e7e6fd23) |
 | **Deployment tx** | [`1add709150245e6516fa6ca6f30cb138c2b3a539608cf68642ae031093606255`](https://stellar.expert/explorer/testnet/tx/1add709150245e6516fa6ca6f30cb138c2b3a539608cf68642ae031093606255) |
 | **Network** | Testnet |
 | **Campaign token** | Native XLM, via its Stellar Asset Contract |
@@ -32,6 +32,10 @@ Built for **Level 2 — Yellow Belt** of the [Stellar Journey to Mastery](https:
 **Live campaign** — progress bar and activity feed both driven by on-chain data.
 
 ![Campaign](screenshots/01-campaign-live.png)
+
+**A real contribution** — signed with Freighter, confirmed on testnet, and picked up by the feed.
+
+![Confirmed transaction](screenshots/03-tx-confirmed.png)
 
 ---
 
@@ -61,7 +65,13 @@ success/failed*, and links the resulting hash to Stellar Expert.
 | `INSUFFICIENT_BALANCE` | Amount exceeds spendable balance — caught before signing, and again from the token contract's `BalanceError` (`Error(Contract, #10)`) |
 | `ACCOUNT_NOT_FUNDED` | Account doesn't exist on testnet yet |
 | `CONTRACT_REJECTED` | The campaign contract said no (ended, goal met, nothing to refund…) |
-| `NETWORK` | RPC unreachable, or the transaction didn't confirm in time |
+| `NETWORK` | RPC unreachable, the transaction didn't confirm in time, or the network rejected it (`txTooLate`, `txBadSeq`, `txInsufficientFee`) |
+
+Three failure classes reach the UI and each is decoded rather than dumped: the wallet's own errors, the
+*contract's* error codes (`Error(Contract, #N)`), and the *network's* transaction result codes from
+`sendTransaction`. The last one is easy to miss — a real Freighter run surfaced `txTooLate` as raw XDR
+because the transaction had been built minutes before the wallet prompt was answered. Transactions are
+now valid for five minutes, and the code is translated.
 
 ---
 
