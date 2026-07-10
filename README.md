@@ -1,5 +1,7 @@
 # Stellar Crowdfund
 
+[![CI](https://github.com/itsgriznft/stellar-crowdfund/actions/workflows/ci.yml/badge.svg)](https://github.com/itsgriznft/stellar-crowdfund/actions/workflows/ci.yml)
+
 A crowdfunding campaign that lives entirely in a Soroban smart contract on Stellar testnet.
 Contributions are escrowed by the contract; if the goal is met by the deadline the recipient
 withdraws the pot, and if it isn't, every contributor can pull their own money back.
